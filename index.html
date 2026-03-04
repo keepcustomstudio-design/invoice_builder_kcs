@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invoice Builder</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;800&family=Playfair+Display:wght@700&family=Inter:wght@400;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root { --p: #2563eb; --bg: #f8fafc; --panel: #ffffff; --border: #e2e8f0; }
+        * { box-sizing: border-box; transition: all 0.2s ease-in-out; }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; margin: 0; background: var(--bg); color: #1e293b; overflow: hidden; }
+        
+        .app-container { display: flex; height: 100vh; }
+        
+        /* SIDEBAR */
+        .sidebar { width: 80px; background: #fff; border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding: 25px 0; z-index: 100; }
+        .nav-btn { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 15px; cursor: pointer; color: #94a3b8; font-size: 18px; }
+        .nav-btn.active { background: var(--p); color: #fff; box-shadow: 0 8px 15px rgba(37,99,235,0.3); }
+
+        /* CONTROL PANEL */
+        .control-panel { width: 420px; background: #fff; border-right: 1px solid var(--border); display: flex; flex-direction: column; box-shadow: 10px 0 30px rgba(0,0,0,0.02); }
+        .panel-header { padding: 20px 25px; border-bottom: 1px solid var(--border); background: #fff; }
+        .panel-body { flex: 1; overflow-y: auto; padding: 25px; }
+
+        /* PREVIEW AREA */
+        .preview-area { flex: 1; padding: 40px; overflow-y: auto; background: #cbd5e1; display: flex; flex-direction: column; align-items: center; }
+        #invoice-paper { width: 210mm; min-height: 297mm; background: #fff; padding: 15mm; position: relative; box-shadow: 0 40px 80px rgba(0,0,0,0.15); display: flex; flex-direction: column; }
+
+        /* INPUTS */
+        label { display: block; font-size: 11px; font-weight: 800; color: #64748b; text-transform: uppercase; margin-bottom: 6px; }
+        input, select, textarea { width: 100%; padding: 10px; border: 1.5px solid var(--border); border-radius: 10px; font-size: 13px; margin-bottom: 10px; }
+        
+        /* THEMES */
+        .theme-modern .inv-header { background: var(--p); color: white; padding: 40px; margin: -15mm -15mm 30px -15mm; }
+        .theme-minimal .inv-header { border-bottom: 5px solid #000; padding-bottom: 20px; margin-bottom: 30px; }
+        .theme-royal { border: 15px double #b45309 !important; padding: 10mm !important; }
+        .theme-royal .inv-title { font-family: 'Playfair Display', serif; color: #b45309; }
+
+        /* CALC */
+        .calc-box { background: #1e293b; padding: 20px; border-radius: 15px; color: white; }
+        .calc-screen { background: #0f172a; padding: 15px; text-align: right; font-size: 24px; border-radius: 8px; margin-bottom: 15px; min-height: 60px; }
+        .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+        .c-btn { padding: 15px; border-radius: 8px; border: none; background: #334155; color: white; cursor: pointer; font-weight: bold; }
+        .c-btn-op { background: var(--p); }
+
+        .btn-p { width: 100%; padding: 14px; background: var(--p); color: white; border: none; border-radius: 10px; font-weight: 700; cursor: pointer; }
+        .login-wrap { position: fixed; inset: 0; background: #0f172a; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+        
+        /* DELETE BUTTON */
+        .btn-del-item { background: #fee2e2; color: #ef4444; border: none; width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
+        .user-row { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #f8fafc; border-radius: 10px; margin-bottom: 8px; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <div v-if="!isLoggedIn" class="login-wrap">
+        <div class="login-card animate__animated animate__zoomIn" style="text-align:center; background:rgba(255,255,255,0.05); padding:40px; border-radius:24px; border:1px solid rgba(255,255,255,0.1); width:350px">
+            <h1 style="color:white; margin:0">INVOICE BUILDER</h1>
+            <p style="color:#94a3b8; margin-bottom:20px">Security Portal</p>
+            <input type="text" v-model="auth.u" placeholder="Username" style="background:rgba(255,255,255,0.1); color:white; border:none">
+            <input type="password" v-model="auth.p" placeholder="Password" style="background:rgba(255,255,255,0.1); color:white; border:none">
+            <button @click="doLogin" class="btn-p">UNLOCK SYSTEM</button>
+        </div>
+    </div>
+
+    <div v-else class="app-container">
+        <nav class="sidebar">
+            <div class="nav-btn" :class="{active: v=='edit'}" @click="v='edit'"><i class="fas fa-edit"></i></div>
+            <div class="nav-btn" :class="{active: v=='config'}" @click="v='config'"><i class="fas fa-sliders"></i></div>
+            <div class="nav-btn" :class="{active: v=='db'}" @click="v='db'"><i class="fas fa-database"></i></div>
+            <div class="nav-btn" :class="{active: v=='users'}" @click="v='users'"><i class="fas fa-users-gear"></i></div>
+            <div class="nav-btn" :class="{active: v=='calc'}" @click="v='calc'"><i class="fas fa-calculator"></i></div>
+            <div class="nav-btn" style="margin-top:auto; color:#ef4444" @click="logout"><i class="fas fa-power-off"></i></div>
+        </nav>
+
+        <aside class="control-panel">
+            <div class="panel-header"><h3 style="margin:0">{{ v.toUpperCase() }} CENTER</h3></div>
+            <div class="panel-body">
+                
+                <div v-if="v=='edit'">
+                    <label>Logo & Positioning</label>
+                    <input type="file" @change="upLogo">
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px">
+                        <input type="range" min="30" max="300" v-model="c.lSize">
+                        <select v-model="c.lPos"><option value="left">Kiri</option><option value="center">Tengah</option><option value="right">Kanan</option></select>
+                    </div>
+
+                    <label>Client Info</label>
+                    <input type="text" v-model="inv.cl" placeholder="Customer Name">
+                    <textarea v-model="inv.addr" placeholder="Address"></textarea>
+
+                    <label>Items List</label>
+                    <div v-for="(it, i) in inv.items" :key="i" style="background:#f8fafc; padding:10px; border-radius:10px; margin-bottom:10px">
+                        <div style="display:flex; gap:10px; align-items:center; margin-bottom:5px">
+                            <input type="text" v-model="it.n" placeholder="Nama Barang" style="margin:0; flex:1">
+                            <button @click="inv.items.splice(i,1)" class="btn-del-item"><i class="fas fa-times"></i></button>
+                        </div>
+                        <div style="display:grid; grid-template-columns: 1fr 2fr; gap:10px">
+                            <input type="number" v-model="it.q" placeholder="Qty" style="margin:0">
+                            <input type="number" v-model="it.p" placeholder="Price" style="margin:0">
+                        </div>
+                    </div>
+                    <button @click="inv.items.push({n:'',q:1,p:0})" style="width:100%; border:1px dashed var(--p); background:none; padding:10px; border-radius:10px; color:var(--p); cursor:pointer; margin-bottom:15px">+ Add Item</button>
+
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px">
+                        <div><label>PPN (%)</label><input type="number" v-model="inv.tax"></div>
+                        <div><label>Discount</label><input type="number" v-model="inv.disc"></div>
+                    </div>
+
+                    <label>Payment Method</label>
+                    <select v-model="inv.bank">
+                        <option value="BCA">Bank BCA</option>
+                        <option value="MANDIRI">Bank Mandiri</option>
+                        <option value="QRIS">QRIS All Payment</option>
+                    </select>
+
+                    <button @click="saveInvoice" class="btn-p" style="margin-top:20px">GENERATE PDF</button>
+
+                    <div style="margin-top:30px; padding:15px; background:#f0f9ff; border-radius:12px">
+                        <small>Total Revenue</small><br><strong>{{fCur(totalRev)}}</strong>
+                    </div>
+                </div>
+
+                <div v-if="v=='config'">
+                    <label>Theme</label>
+                    <select v-model="c.theme">
+                        <option value="theme-modern">Modern Blue</option>
+                        <option value="theme-minimal">Minimal Clean</option>
+                        <option value="theme-royal">Royal Luxury</option>
+                    </select>
+
+                    <label>Sosial Media Terintegrasi</label>
+                    <div v-for="s in ['wa','ig','tt','email']" style="background:#f8fafc; padding:12px; border-radius:10px; margin-bottom:10px">
+                        <div style="display:flex; align-items:center; margin-bottom:5px">
+                            <input type="checkbox" v-model="c.soc[s]" style="width:20px; margin:0 10px 0 0">
+                            <span style="font-weight:bold; text-transform:uppercase; font-size:12px">{{s}}</span>
+                        </div>
+                        <input v-if="c.soc[s]" type="text" v-model="inv[s]" :placeholder="'Username/Link ' + s" style="margin:0; background:white">
+                    </div>
+
+                    <label>Brand Color</label>
+                    <input type="color" v-model="c.brand" style="height:50px">
+                </div>
+
+                <div v-if="v=='calc'" class="animate__animated animate__fadeIn">
+                    <div class="calc-box">
+                        <div class="calc-screen">{{calcDisplay || '0'}}</div>
+                        <div class="calc-grid">
+                            <button v-for="btn in ['7','8','9','/','4','5','6','*','1','2','3','-','0','C','=','+']" 
+                                    @click="runCalc(btn)" class="c-btn" :class="{'c-btn-op': isNaN(btn)}">
+                                {{btn}}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-if="v=='db'">
+                    <input type="text" v-model="search" placeholder="Search customer...">
+                    <div v-for="(d, i) in filteredDB" class="db-card" style="background:#f8fafc; padding:15px; border-radius:12px; margin-bottom:10px">
+                        <div style="display:flex; justify-content:space-between">
+                            <strong>{{d.cl}}</strong>
+                            <i class="fas fa-trash" @click="delInv(i)" style="color:red; cursor:pointer"></i>
+                        </div>
+                        <p style="margin:5px 0; font-size:12px">{{d.id}} | {{fCur(d.tot)}}</p>
+                    </div>
+                </div>
+
+                <div v-if="v=='users'">
+                    <label>Add Team Member</label>
+                    <input type="text" v-model="nu.u" placeholder="Username">
+                    <input type="password" v-model="nu.p" placeholder="Password">
+                    <button @click="addUser" class="btn-p">ADD USER</button>
+                    
+                    <hr style="margin:25px 0; border:0; border-top:1px solid #eee">
+                    
+                    <label>Registered Members</label>
+                    <div v-for="(u, index) in users" :key="index" class="user-row">
+                        <div>
+                            <i class="fas fa-user-circle" style="color:var(--p)"></i>
+                            <span style="margin-left:10px; font-weight:600">{{u.u}}</span>
+                        </div>
+                        <button v-if="u.u !== 'RJO44'" @click="delUser(index)" 
+                                style="background:none; border:none; color:#ef4444; cursor:pointer">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                        <span v-else style="font-size:10px; color:#94a3b8">ADMIN</span>
+                    </div>
+                </div>
+
+            </div>
+        </aside>
+
+        <main class="preview-area">
+            <div id="invoice-paper" :class="c.theme">
+                <div class="inv-header">
+                    <div :style="{textAlign: c.lPos}">
+                        <img v-if="logo" :src="logo" :style="{width: c.lSize+'px'}">
+                        <h2 v-else style="opacity:0.2">RJO44 LOGO</h2>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:flex-end; margin:30px 0">
+                    <div>
+                        <h1 class="inv-title" style="margin:0; font-size:50px; font-weight:800" :style="{color: c.theme=='theme-royal'?'#b45309':c.brand}">INVOICE</h1>
+                        <p style="margin:0; font-weight:700">#{{inv.id}}</p>
+                    </div>
+                    <div id="qrcode"></div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:50px; margin-bottom:40px">
+                    <div>
+                        <label>BILL TO</label>
+                        <h3 style="margin:5px 0">{{inv.cl || 'CUSTOMER NAME'}}</h3>
+                        <p style="font-size:13px; color:#64748b; white-space:pre-line">{{inv.addr}}</p>
+                    </div>
+                    <div style="text-align:right">
+                        <label>PAYMENT METHOD</label>
+                        <p><strong>{{inv.bank}}</strong></p>
+                        <p style="font-size:12px">Date: {{inv.date}}</p>
+                    </div>
+                </div>
+
+                <table style="width:100%; border-collapse:collapse">
+                    <thead :style="{background: c.theme=='theme-modern'?c.brand:(c.theme=='theme-royal'?'#b45309':'#f8fafc'), color: (c.theme=='theme-modern'||c.theme=='theme-royal')?'#fff':'#000'}">
+                        <tr>
+                            <th style="text-align:left; padding:15px; font-size:12px">DESCRIPTION</th>
+                            <th style="text-align:center; padding:15px; font-size:12px">QTY</th>
+                            <th style="text-align:right; padding:15px; font-size:12px">TOTAL</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="it in inv.items" style="border-bottom:1px solid #eee">
+                            <td style="padding:15px; font-weight:700">{{it.n || 'Product/Service'}}</td>
+                            <td style="text-align:center">{{it.q}}</td>
+                            <td style="text-align:right; padding:15px; font-weight:800">{{fCur(it.q * it.p)}}</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div style="margin-left:auto; width:280px; margin-top:30px">
+                    <div v-if="inv.tax > 0" style="display:flex; justify-content:space-between; font-size:13px; color:#64748b">
+                        <span>Tax ({{inv.tax}}%)</span><span>{{fCur(taxVal)}}</span>
+                    </div>
+                    <div v-if="inv.disc > 0" style="display:flex; justify-content:space-between; font-size:13px; color:#ef4444">
+                        <span>Discount</span><span>- {{fCur(inv.disc)}}</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; font-size:24px; font-weight:900; margin-top:10px" :style="{color: c.theme=='theme-royal'?'#b45309':c.brand}">
+                        <span>TOTAL</span><span>{{fCur(grandTot)}}</span>
+                    </div>
+                </div>
+
+                <div style="margin-top:auto; display:flex; justify-content:space-between; align-items:flex-end; border-top:1px solid #eee; padding-top:20px">
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px">
+                        <div v-if="c.soc.wa && inv.wa" style="font-size:11px; font-weight:700"><i class="fab fa-whatsapp"></i> {{inv.wa}}</div>
+                        <div v-if="c.soc.ig && inv.ig" style="font-size:11px; font-weight:700"><i class="fab fa-instagram"></i> {{inv.ig}}</div>
+                        <div v-if="c.soc.tt && inv.tt" style="font-size:11px; font-weight:700"><i class="fab fa-tiktok"></i> {{inv.tt}}</div>
+                        <div v-if="c.soc.email && inv.email" style="font-size:11px; font-weight:700"><i class="fas fa-envelope"></i> {{inv.email}}</div>
+                    </div>
+                    <div style="text-align:center">
+                        <div style="width:140px; border-bottom:1px solid #000; height:40px"></div>
+                        <p style="font-size:11px; font-weight:800; margin-top:10px">OFFICIAL SIGNATURE</p>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<script>
+const { createApp } = Vue;
+createApp({
+    data() {
+        return {
+            isLoggedIn: false, v: 'edit', logo: null, search: '', calcDisplay: '',
+            auth: { u: '', p: '' },
+            nu: { u: '', p: '' },
+            c: { theme: 'theme-modern', brand: '#2563eb', lSize: 120, lPos: 'left', font: "'Plus Jakarta Sans'", soc: {wa:true, ig:true, tt:true, email:true} },
+            inv: { 
+                id: 'RJO-'+Math.floor(Math.random()*9999), date: new Date().toISOString().split('T')[0], 
+                cl: '', addr: '', wa: '', ig: '', tt: '', email: '', bank: 'BCA', tax: 11, disc: 0,
+                items: [{n: '', q: 1, p: 0}]
+            },
+            users: JSON.parse(localStorage.getItem('r_u')) || [{u:'RJO44', p:'123456789'}],
+            database: JSON.parse(localStorage.getItem('r_db')) || []
+        }
+    },
+    computed: {
+        subtot() { return this.inv.items.reduce((s,i) => s + (i.q * i.p), 0); },
+        taxVal() { return this.subtot * (this.inv.tax / 100); },
+        grandTot() { return this.subtot + this.taxVal - this.inv.disc; },
+        totalRev() { return this.database.reduce((s,i) => s + i.tot, 0); },
+        filteredDB() { return this.database.filter(d => d.cl.toLowerCase().includes(this.search.toLowerCase())); }
+    },
+    methods: {
+        doLogin() {
+            const u = this.users.find(x => x.u === this.auth.u && x.p === this.auth.p);
+            if(u) this.isLoggedIn = true; else alert('Wrong Password');
+        },
+        logout() { this.isLoggedIn = false; },
+        upLogo(e) {
+            const r = new FileReader(); r.onload = (f) => { this.logo = f.target.result; };
+            r.readAsDataURL(e.target.files[0]);
+        },
+        addUser() {
+            if(!this.nu.u || !this.nu.p) return alert('Fill all fields');
+            this.users.push({...this.nu});
+            localStorage.setItem('r_u', JSON.stringify(this.users));
+            this.nu = {u:'', p:''};
+        },
+        delUser(i) {
+            if(confirm('Delete this user account?')) {
+                this.users.splice(i, 1);
+                localStorage.setItem('r_u', JSON.stringify(this.users));
+            }
+        },
+        runCalc(b) {
+            if(b === 'C') this.calcDisplay = '';
+            else if(b === '=') { try { this.calcDisplay = eval(this.calcDisplay).toString(); } catch { this.calcDisplay = 'Error'; } }
+            else this.calcDisplay += b;
+        },
+        saveInvoice() {
+            const data = {...this.inv, tot: this.grandTot};
+            this.database.push(data);
+            localStorage.setItem('r_db', JSON.stringify(this.database));
+            html2pdf().set({ margin:0, filename:this.inv.id+'.pdf', html2canvas:{scale:3}, jsPDF:{unit:'mm', format:'a4'} }).from(document.getElementById('invoice-paper')).save();
+        },
+        delInv(i) { this.database.splice(i,1); localStorage.setItem('r_db', JSON.stringify(this.database)); },
+        fCur(v) { return new Intl.NumberFormat('id-ID', {style:'currency', currency:'IDR', maximumFractionDigits:0}).format(v); }
+    }
+}).mount('#app');
+</script>
+</body>
+</html>
